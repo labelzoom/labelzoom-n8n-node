@@ -1,6 +1,6 @@
 {
 	"name": "n8n-nodes-labelzoom",
-	"version": "1.3.0",
+	"version": "0.0.0-dev",
 	"description": "n8n community node for LabelZoom — convert barcode labels between ZPL, EPL, CPCL and other printer languages, NiceLabel and BarTender files, PDF and images, and print them to cloud-connected thermal printers",
 	"license": "MIT",
 	"homepage": "https://www.labelzoom.com",
