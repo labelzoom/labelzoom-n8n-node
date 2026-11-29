@@ -547,7 +547,7 @@ describe('conformance', () => {
 	 * is asserted rather than assumed.
 	 */
 	it('covers every declared case', () => {
-		expect(spec.version, 'vendored spec version').toBe('2.2.0');
+		expect(spec.version, 'vendored spec version').toBe('2.3.0');
 		expect(allCaseIds.length, 'case count').toBe(spec.caseCount);
 
 		for (const [id, reason] of Object.entries(skips)) {

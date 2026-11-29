@@ -58,7 +58,7 @@ unlimited conversions with watermarked output, and the first label of each reque
 
 | Kind | Sources | Targets |
 | --- | --- | --- |
-| Printer languages | `zpl` `epl` `ipl` `tspl` `dpl` `sbpl` `cpcl` `esclabel` `fingerprint` `ezpl` `tpcl` | `zpl` `epl` `ipl` `tspl` `dpl` `sbpl` `cpcl` |
+| Printer languages | `zpl` `epl` `ipl` `tspl` `dpl` `sbpl` `cpcl` `esclabel` `fingerprint` `ezpl` `tpcl` | `zpl` `epl` `ipl` `tspl` `dpl` `sbpl` `cpcl` `ezpl` `tpcl` |
 | Label design files | `nlbl` `lbl` (NiceLabel), `btw` (BarTender), `dymo` (DYMO) | — |
 | Documents and images | `pdf` `png` `bmp` `gif` `jpeg` `jpg` | `pdf` `png` `bmp` `gif` `jpeg` |
 | LabelZoom | `xml` `json` | `xml` `json` |
@@ -68,12 +68,12 @@ unlimited conversions with watermarked output, and the first label of each reque
 input spelling that normalizes to `jpeg`. NiceLabel and BarTender files are binary: attach them as
 a binary file.
 
-The output is always a **binary field**, because five of the fourteen targets are binary. A
-decoded `text` field is added for `zpl`, `cpcl`, `xml` and `json` as a convenience. It is deliberately
-*not* added for `epl`, `ipl`, `tspl`, `dpl` or `sbpl`: those come back as `text/plain` but can
-inline raw bytes (EPL's `GW`, IPL's `STX`/`ETX` framing, TSPL's `BITMAP`, DPL's leading `STX`,
-SBPL's `ESC`-prefixed commands), and decoding them to a string would corrupt any label carrying
-graphics.
+The output is always a **binary field**, because five of the sixteen targets are binary. A
+decoded `text` field is added for `zpl`, `cpcl`, `tpcl`, `xml` and `json` as a convenience. It is
+deliberately *not* added for `epl`, `ipl`, `tspl`, `dpl`, `sbpl` or `ezpl`: those come back as
+`text/plain` but can inline raw bytes (EPL's `GW`, IPL's `STX`/`ETX` framing, TSPL's `BITMAP`,
+DPL's leading `STX`, SBPL's `ESC`-prefixed commands, EZPL's `Q` graphics), and decoding them to a
+string would corrupt any label carrying graphics.
 
 Options cover the full parameter set — Source DPI and Target DPI, rotation, scaling, color mode,
 darkness, label size in inches, position, PDF conversion mode and page number, label index, ZPL

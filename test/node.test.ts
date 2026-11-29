@@ -37,16 +37,16 @@ const JOB_ACCEPTED: ScriptedResponse = {
 
 describe('binary safety', () => {
 	it('never exposes EPL, IPL, TSPL, DPL or SBPL output as decoded text', () => {
-		// All five come back as text/plain but can inline raw bytes: EPL's GW and
+		// All six come back as text/plain but can inline raw bytes: EPL's GW and
 		// TSPL's BITMAP embed a 1-bpp image payload, IPL frames commands in STX/ETX,
-		// DPL output opens with STX, and SBPL prefixes every command with ESC.
-		// Handing those to a downstream node as a string corrupts every label that
-		// carries graphics.
-		for (const format of ['epl', 'ipl', 'tspl', 'dpl', 'sbpl']) {
+		// DPL output opens with STX, SBPL prefixes every command with ESC, and EZPL's
+		// Q graphic is raw binary. Handing those to a downstream node as a string
+		// corrupts every label that carries graphics.
+		for (const format of ['epl', 'ipl', 'tspl', 'dpl', 'sbpl', 'ezpl']) {
 			expect(isTextualTarget(format), format).toBe(false);
 		}
-		// CPCL writes graphics as EG hex, so its output stays printable text.
-		for (const format of ['zpl', 'cpcl', 'xml', 'json']) {
+		// CPCL and TPCL write graphics as hex, so their output stays text.
+		for (const format of ['zpl', 'cpcl', 'tpcl', 'xml', 'json']) {
 			expect(isTextualTarget(format), format).toBe(true);
 		}
 	});
@@ -70,6 +70,43 @@ describe('binary safety', () => {
 		});
 		const result = await convert.call(ctx, 0);
 		expect(result.json.text).toBeUndefined();
+		expect(result.binary?.data).toBeDefined();
+	});
+
+	it('returns EZPL as binary with no text field', async () => {
+		const { ctx, requests } = makeHarness({
+			parameters: {
+				sourceFormat: 'zpl',
+				targetFormat: 'ezpl',
+				inputType: 'text',
+				labelContent: '^XA^XZ',
+				outputBinaryPropertyName: 'data',
+				options: {},
+			},
+			responses: [{ status: 200, headers: { 'content-type': 'text/plain' }, bodyText: '^L\r\nQ0,0,1,1\r\n\xff\r\nE\r\n' }],
+		});
+		const result = await convert.call(ctx, 0);
+		expect(requests[0].url.pathname).toBe('/api/v2/convert/zpl/to/ezpl');
+		expect(result.json.text).toBeUndefined();
+		expect(result.binary?.data).toBeDefined();
+	});
+
+	it('returns TPCL as binary with a text field', async () => {
+		const tpcl = '{D0285,0255,0255|}\r\n{C|}\r\n{PV01;0013,0038,0035,0035,A,00,B=Hello|}\r\n';
+		const { ctx, requests } = makeHarness({
+			parameters: {
+				sourceFormat: 'zpl',
+				targetFormat: 'tpcl',
+				inputType: 'text',
+				labelContent: '^XA^XZ',
+				outputBinaryPropertyName: 'data',
+				options: {},
+			},
+			responses: [{ status: 200, headers: { 'content-type': 'text/plain' }, bodyText: tpcl }],
+		});
+		const result = await convert.call(ctx, 0);
+		expect(requests[0].url.pathname).toBe('/api/v2/convert/zpl/to/tpcl');
+		expect(result.json.text).toBe(tpcl);
 		expect(result.binary?.data).toBeDefined();
 	});
 });
@@ -524,7 +561,9 @@ describe('formats', () => {
 			expect(values('sourceFormat', 'convert'), format).toContain(format);
 			expect(values('sourceFormat', 'print'), format).toContain(format);
 		}
-		expect(values('targetFormat', 'convert')).toContain('cpcl');
+		for (const format of ['cpcl', 'ezpl', 'tpcl']) {
+			expect(values('targetFormat', 'convert'), format).toContain(format);
+		}
 		// A URL can be converted, never printed.
 		expect(values('sourceFormat', 'convert')).toContain('url');
 		expect(values('sourceFormat', 'print')).not.toContain('url');
