@@ -29,7 +29,7 @@ const REPO = 'https://github.com/labelzoom/labelzoom-sdk.git';
  * A tag or a full commit SHA. Prefer a release tag; pin a SHA only when the spec
  * has moved ahead of the latest SDK release.
  */
-const REF = '619365319472891cc2287700930e171f647c97cb';
+const REF = 'node/v2.1.0';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const destination = join(root, 'test', 'conformance');
