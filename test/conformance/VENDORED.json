@@ -1,6 +1,6 @@
 {
   "repo": "https://github.com/labelzoom/labelzoom-sdk.git",
-  "ref": "node/v2.0.0",
-  "commit": "dcf13dd38bc720b4b91344066221f01f99113fca",
-  "specVersion": "2.2.0"
+  "ref": "619365319472891cc2287700930e171f647c97cb",
+  "commit": "619365319472891cc2287700930e171f647c97cb",
+  "specVersion": "2.3.0"
 }

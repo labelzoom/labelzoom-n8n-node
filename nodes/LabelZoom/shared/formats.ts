@@ -42,6 +42,8 @@ export const TARGET_FORMATS = [
 	'dpl',
 	'sbpl',
 	'cpcl',
+	'ezpl',
+	'tpcl',
 	'xml',
 	'json',
 	'pdf',
@@ -94,6 +96,8 @@ const TARGET_MEDIA_TYPES: Record<TargetFormat, string> = {
 	dpl: 'text/plain',
 	sbpl: 'text/plain',
 	cpcl: 'text/plain',
+	ezpl: 'text/plain',
+	tpcl: 'text/plain',
 	xml: 'application/xml',
 	json: 'application/json',
 	pdf: 'application/pdf',
@@ -111,6 +115,8 @@ const TARGET_EXTENSIONS: Record<TargetFormat, string> = {
 	dpl: 'dpl',
 	sbpl: 'sbpl',
 	cpcl: 'cpcl',
+	ezpl: 'ezpl',
+	tpcl: 'tpcl',
 	xml: 'xml',
 	json: 'json',
 	pdf: 'pdf',
@@ -123,15 +129,16 @@ const TARGET_EXTENSIONS: Record<TargetFormat, string> = {
 /**
  * Targets whose bytes are safe to expose as a decoded string.
  *
- * `epl`, `ipl`, `tspl`, `dpl` and `sbpl` are deliberately absent even though they
- * come back as `text/plain`: EPL's `GW` and TSPL's `BITMAP` commands inline a raw
- * 1-bpp image payload, IPL frames commands in STX/ETX and packs bitmap columns,
- * DPL output opens with a literal STX (0x02), and SBPL prefixes every command with
- * ESC. Decoding those to a string corrupts every label that carries graphics, so
- * the node only ever hands them onward as binary. CPCL is textual: its writer
- * emits graphics as `EG` hex, so the output stays printable ASCII.
+ * `epl`, `ipl`, `tspl`, `dpl`, `sbpl` and `ezpl` are deliberately absent even
+ * though they come back as `text/plain`: EPL's `GW` and TSPL's `BITMAP` commands
+ * inline a raw 1-bpp image payload, IPL frames commands in STX/ETX and packs bitmap
+ * columns, DPL output opens with a literal STX (0x02), SBPL prefixes every command
+ * with ESC, and EZPL's `Q` graphic is raw binary. Decoding those to a string
+ * corrupts every label that carries graphics, so the node only ever hands them
+ * onward as binary. CPCL and TPCL are textual: their writers emit graphics as hex
+ * (CPCL's `EG`, TPCL's `SG` nibbles), so the output decodes intact.
  */
-const TEXTUAL_TARGETS = new Set<TargetFormat>(['zpl', 'cpcl', 'xml', 'json']);
+const TEXTUAL_TARGETS = new Set<TargetFormat>(['zpl', 'cpcl', 'tpcl', 'xml', 'json']);
 
 export function sourceMediaType(format: string): string {
 	return SOURCE_MEDIA_TYPES[format as SourceFormat] ?? 'application/octet-stream';

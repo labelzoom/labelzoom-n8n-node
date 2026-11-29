@@ -1,5 +1,5 @@
 {
-  "version": "2.2.0",
+  "version": "2.3.0",
   "contract": "../docs/API_CONTRACT.md",
   "defaults": {
     "baseUrl": "https://api.labelzoom.com",
@@ -17,7 +17,7 @@
     "Unprocessable",
     "PrintQuotaExceeded"
   ],
-  "caseCount": 140,
+  "caseCount": 142,
   "cases": [
     "request/auth-absent",
     "request/auth-empty-string-forces-anonymous",
@@ -88,6 +88,8 @@
     "request/target-png",
     "request/target-sbpl",
     "request/target-cpcl",
+    "request/target-ezpl",
+    "request/target-tpcl",
     "request/target-tspl",
     "request/target-xml",
     "request/target-zpl",
