@@ -55,7 +55,7 @@ jobs:
           # attacker-influenced input, and anything it plants would be baked into a package
           # that is then signed with provenance and trusted by every consumer.
 
-      # Trusted publishing needs npm >= 11.5.1. Node 24 bundles 11.16.x, so nothing needs
+      # Trusted publishing needs npm >= 11.5.1. Node 26 bundles 11.21.x, so nothing needs
       # installing -- which matters here: `npm install -g npm@latest` would be an unpinned
       # network dependency inside the job that publishes signed artifacts.
       #
