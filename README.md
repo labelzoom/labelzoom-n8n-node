@@ -77,8 +77,9 @@ string would corrupt any label carrying graphics.
 
 Options cover the full parameter set — Source DPI and Target DPI, rotation, scaling, color mode,
 darkness, label size in inches, position, PDF conversion mode and page number, label index, ZPL
-image compression, commands to ignore and collapsing identical labels, and a **Variable Data**
-field that fills placeholders on the label (one output label per array entry). Anything not yet
+image compression, commands to ignore and collapsing identical labels, a forced watermark, an
+output dialect (such as `moca` for Blue Yonder MOCA templates, on a paid plan), and a
+**Variable Data** field that fills placeholders on the label (one output label per array entry). Anything not yet
 surfaced in the UI can go through **Custom Parameters (JSON)**.
 
 | Option | What it does |

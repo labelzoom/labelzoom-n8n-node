@@ -97,9 +97,10 @@ function buildUrl(baseUrl: string, request: LabelZoomRequest): string {
 		parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
 	}
 	// Rule C2: all conversion options travel in exactly one `params` query
-	// parameter holding URL-encoded JSON. Never dot-notation — the server merges
-	// both forms, but `?data=[{...}]` is a 400 because a query value cannot carry
-	// an array. Rule C7: when nothing is set there is no query string at all.
+	// parameter holding URL-encoded JSON. Never dot-notation — the server accepts
+	// both forms, `data` included, and lets dot notation win where both set an
+	// option, so one JSON value keeps every option in one place. Rule C7: when
+	// nothing is set there is no query string at all.
 	if (request.params !== undefined) {
 		parts.push(`params=${encodeURIComponent(request.params)}`);
 	}
@@ -303,8 +304,8 @@ export async function labelZoomRequest(
 
 	const headers: Record<string, string> = {
 		// Rule B2: ALWAYS `*/*`, never the target's media type and never a q-value.
-		// The backend's Spring `produces` list omits image/gif, image/bmp and
-		// image/jpeg, so an exact Accept header 406s before the handler runs.
+		// One value covers all sixteen targets. The API also accepts the target's
+		// exact media type or a wildcard subtype; only a type it never returns is a 406.
 		Accept: request.accept ?? '*/*',
 		// Rule B4: must not begin `LabelZoomStudio/` — the server parses that
 		// prefix and silently forces pdf.conversionMode = NATIVE.
