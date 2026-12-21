@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+      day: saturday
+      time: "02:00"
+      timezone: America/Chicago
     ignore:
       # @types/node's MAJOR tracks the Node runtime pinned in .nvmrc, not the
       # newest release line. Patch/minor within the major still flow (grouped
@@ -59,6 +62,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+      day: saturday
+      time: "02:00"
+      timezone: America/Chicago
     groups:
       actions-all:
         patterns: ['*']
