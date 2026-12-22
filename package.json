@@ -55,7 +55,8 @@
 		"n8nNodesApiVersion": 1,
 		"strict": true,
 		"credentials": [
-			"dist/credentials/LabelZoomApi.credentials.js"
+			"dist/credentials/LabelZoomApi.credentials.js",
+			"dist/credentials/LabelZoomOAuth2Api.credentials.js"
 		],
 		"nodes": [
 			"dist/nodes/LabelZoom/LabelZoom.node.js"

@@ -17,7 +17,6 @@ import { NodeApiError, NodeOperationError, sleep } from 'n8n-workflow';
  */
 
 export const DEFAULT_BASE_URL = 'https://api.labelzoom.com';
-export const CREDENTIAL_NAME = 'labelZoomApi';
 
 /** Rule F2: 3 attempts total by default — the initial call plus two retries. */
 const DEFAULT_MAX_RETRIES = 2;
@@ -61,25 +60,53 @@ export interface LabelZoomRequest {
 	requireAuth?: boolean;
 }
 
+/** Which credential the node uses, from its Authentication parameter. */
+export type AuthenticationMode = 'apiKey' | 'oAuth2';
+
+function credentialNameOf(mode: AuthenticationMode): string {
+	return mode === 'oAuth2' ? 'labelZoomOAuth2Api' : 'labelZoomApi';
+}
+
+export function authenticationModeOf(ctx: RequestContext): AuthenticationMode {
+	// Before version 3 the node had no Authentication parameter, only the API key.
+	const fallback: AuthenticationMode = ctx.getNode().typeVersion >= 3 ? 'oAuth2' : 'apiKey';
+	const mode = (ctx as IExecuteFunctions).getNodeParameter('authentication', 0, fallback);
+	return mode === 'oAuth2' ? 'oAuth2' : 'apiKey';
+}
+
+interface LabelZoomCredentials {
+	apiKey?: string;
+	baseUrl?: string;
+	maxRetries?: number;
+}
+
 /**
  * Resolve the configured credential, or `undefined` when the node is running
  * anonymously.
  *
  * Rule G1: constructing a client without a credential must work — anonymous
  * callers get the free tier (watermarked, first label only, 1 MB body cap). The
- * Label resource declares its credential as optional for exactly this reason, and
+ * node declares its credentials as optional for exactly this reason, and
  * `getCredentials` throws rather than returning undefined when none is set.
+ *
+ * It throws for a credential that IS set but can't be read, too. That one must
+ * surface: going out anonymously would watermark a paying customer's labels.
  */
 export async function getCredentialsIfAny(
 	ctx: RequestContext,
-): Promise<{ apiKey?: string; baseUrl?: string; maxRetries?: number } | undefined> {
+	mode: AuthenticationMode = authenticationModeOf(ctx),
+): Promise<LabelZoomCredentials | undefined> {
+	const name = credentialNameOf(mode);
 	try {
-		return (await ctx.getCredentials(CREDENTIAL_NAME)) as {
-			apiKey?: string;
-			baseUrl?: string;
-			maxRetries?: number;
-		};
-	} catch {
+		return (await ctx.getCredentials(name)) as LabelZoomCredentials;
+	} catch (error) {
+		const node = ctx.getNode();
+		if (node.credentials?.[name] !== undefined) {
+			throw new NodeOperationError(node, error as Error, {
+				message: 'Could not read the LabelZoom credential on this node',
+				description: (error as Error).message,
+			});
+		}
 		return undefined;
 	}
 }
@@ -217,8 +244,50 @@ function parsedBody(response: LabelZoomResponse): JsonObject | undefined {
 	}
 }
 
+const RECONNECT_HINT = 'Open the LabelZoom credential and connect your account again.';
+
+/** n8n wraps a failed request in a NodeApiError and keeps the original error as its cause. */
+function rootCauseOf(error: unknown): Error {
+	const { cause } = error as Error;
+	return cause instanceof Error ? cause : (error as Error);
+}
+
+/**
+ * Classify what n8n threw from an OAuth2 request, where a 401 throws so that n8n can refresh the
+ * token and try once more (see `ignoreHttpStatusErrors` below).
+ *
+ * Returns the final 401 as a response, `'transport'` for a failure worth retrying, or
+ * `'credential'` when the account isn't connected or can't be refreshed.
+ */
+function classifyOAuthFailure(error: unknown): LabelZoomResponse | 'transport' | 'credential' {
+	const root = rootCauseOf(error) as {
+		code?: unknown;
+		response?: { status?: number; headers?: Record<string, unknown>; data?: unknown };
+	};
+	if (root.response?.status === 401) {
+		const data = root.response.data;
+		return {
+			statusCode: 401,
+			headers: root.response.headers ?? {},
+			body: Buffer.isBuffer(data)
+				? data
+				: data instanceof ArrayBuffer
+					? Buffer.from(data)
+					: Buffer.from(typeof data === 'string' ? data : ''),
+		};
+	}
+	// Network errors carry a code, such as ECONNRESET, or are fetch's TypeError. EAUTH is the
+	// token endpoint refusing the refresh; n8n's own "not connected" errors have no code.
+	if (root instanceof TypeError) return 'transport';
+	return typeof root.code === 'string' && root.code !== 'EAUTH' ? 'transport' : 'credential';
+}
+
 /** Turn a non-2xx LabelZoom response into the richest NodeApiError we can. */
-export function toNodeApiError(node: INode, response: LabelZoomResponse): NodeApiError {
+export function toNodeApiError(
+	node: INode,
+	response: LabelZoomResponse,
+	mode: AuthenticationMode = 'apiKey',
+): NodeApiError {
 	const message = extractMessage(response);
 	const body = parsedBody(response);
 	const requestId = requestIdOf(response);
@@ -231,13 +300,21 @@ export function toNodeApiError(node: INode, response: LabelZoomResponse): NodeAp
 		hints.push('This conversion path requires a paid LabelZoom plan.');
 	}
 	if (response.statusCode === 403 && /scope/i.test(message)) {
-		hints.push('Create a new API key with the required scope in your LabelZoom dashboard.');
+		hints.push(
+			mode === 'oAuth2'
+				? 'Reconnect the LabelZoom credential and allow the permission this operation needs.'
+				: 'Create a new API key with the required scope in your LabelZoom dashboard.',
+		);
 	}
 	if (response.statusCode === 413) {
 		hints.push('Bodies over 1 MB require a Pro plan or above.');
 	}
 	if (response.statusCode === 401) {
-		hints.push('Check the API key on the LabelZoom credential.');
+		hints.push(
+			mode === 'oAuth2'
+				? RECONNECT_HINT
+				: 'Check the API key on the LabelZoom credential.',
+		);
 	}
 	// The 422 from a template print carries which fields were missing, per row.
 	if (Array.isArray(body?.problems)) {
@@ -285,18 +362,29 @@ export async function labelZoomRequest(
 	this: RequestContext,
 	request: LabelZoomRequest,
 ): Promise<LabelZoomResponse> {
-	const credentials = await getCredentialsIfAny(this);
+	const mode = authenticationModeOf(this);
+	const credentials = await getCredentialsIfAny(this, mode);
+	// The OAuth2 credential has no base URL: its token is only good at the address that issued it.
 	const baseUrl = normalizeBaseUrl(credentials?.baseUrl);
 	const url = buildUrl(baseUrl, request);
-	const hasApiKey = typeof credentials?.apiKey === 'string' && credentials.apiKey.trim() !== '';
+	const isAuthenticated =
+		mode === 'oAuth2'
+			? credentials !== undefined
+			: typeof credentials?.apiKey === 'string' && credentials.apiKey.trim() !== '';
 
-	if (request.requireAuth === true && !hasApiKey) {
+	if (request.requireAuth === true && !isAuthenticated) {
+		const reason =
+			'Printers and Print Templates belong to your account, so they cannot be used anonymously.';
 		throw new NodeOperationError(
 			this.getNode(),
-			'This operation needs a LabelZoom API key',
+			mode === 'oAuth2'
+				? 'This operation needs a LabelZoom account'
+				: 'This operation needs a LabelZoom API key',
 			{
 				description:
-					'Printers and Print Templates belong to your account, so they cannot be used anonymously. Add a LabelZoom API credential to this node — the key needs the "print" scope for printing (which also grants convert).',
+					mode === 'oAuth2'
+						? `${reason} Add a LabelZoom OAuth2 API credential to this node and connect your account.`
+						: `${reason} Add a LabelZoom API credential to this node — the key needs the "print" scope for printing (which also grants convert).`,
 			},
 		);
 	}
@@ -323,8 +411,10 @@ export async function labelZoomRequest(
 		encoding: 'arraybuffer',
 		returnFullResponse: true,
 		// We classify statuses ourselves so retry and error extraction can see the
-		// body and the Retry-After header.
-		ignoreHttpStatusErrors: true,
+		// body and the Retry-After header. The exception is an OAuth2 401: n8n refreshes an
+		// expired token only when the request throws one, and access tokens last an hour.
+		ignoreHttpStatusErrors:
+			mode === 'oAuth2' && isAuthenticated ? { ignore: true, except: [401] } : true,
 		json: false,
 	};
 
@@ -339,10 +429,25 @@ export async function labelZoomRequest(
 	for (let attempt = 0; attempt <= maxRetries; attempt++) {
 		let raw: { statusCode: number; headers: Record<string, unknown>; body: unknown };
 		try {
-			raw = (hasApiKey
-				? await this.helpers.httpRequestWithAuthentication.call(this, CREDENTIAL_NAME, options)
+			raw = (isAuthenticated
+				? await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						credentialNameOf(mode),
+						options,
+					)
 				: await this.helpers.httpRequest(options)) as typeof raw;
 		} catch (error) {
+			if (mode === 'oAuth2' && isAuthenticated) {
+				const failure = classifyOAuthFailure(error);
+				if (failure === 'credential') {
+					throw new NodeOperationError(
+						this.getNode(),
+						'Could not sign in to LabelZoom with this credential',
+						{ description: `${RECONNECT_HINT} n8n reported: ${rootCauseOf(error).message}` },
+					);
+				}
+				if (failure !== 'transport') throw toNodeApiError(this.getNode(), failure, mode);
+			}
 			// Transport failure (DNS, connection reset, timeout) — retryable.
 			if (attempt < maxRetries) {
 				await sleep(retryDelayMs(attempt, undefined));
@@ -373,14 +478,14 @@ export async function labelZoomRequest(
 			isDailyJobLimit(lastResponse) ||
 			attempt === maxRetries
 		) {
-			throw toNodeApiError(this.getNode(), lastResponse);
+			throw toNodeApiError(this.getNode(), lastResponse, mode);
 		}
 
 		await sleep(retryDelayMs(attempt, headerValue(lastResponse.headers, 'retry-after')));
 	}
 
 	/* istanbul ignore next — the loop always returns or throws. */
-	throw toNodeApiError(this.getNode(), lastResponse!);
+	throw toNodeApiError(this.getNode(), lastResponse!, mode);
 }
 
 /** Convenience wrapper for the JSON management endpoints (printers, templates, jobs). */

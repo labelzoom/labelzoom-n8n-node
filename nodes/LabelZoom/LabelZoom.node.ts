@@ -64,15 +64,18 @@ export class LabelZoom implements INodeType {
 		// Version 2 replaces the single DPI option with Source DPI and Target DPI
 		// (contract rule C8). Version 1 stays so saved workflows keep their DPI field
 		// and send exactly the request they always sent.
-		version: [1, 2],
-		defaultVersion: 2,
+		//
+		// Version 3 defaults Authentication to OAuth2. Versions 1 and 2 default to API Key,
+		// the only credential they had, so saved workflows keep the one they picked.
+		version: [1, 2, 3],
+		defaultVersion: 3,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Convert barcode labels between formats and print them to thermal printers',
 		defaults: { name: 'LabelZoom' },
 		usableAsTool: true,
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
-		// EXACTLY ONE entry per credential name, and no displayOptions on it.
+		// EXACTLY ONE entry per credential name, shown for one Authentication value.
 		//
 		// n8n resolves a node's credential with `.find(c => c.name === type)`, so only
 		// the FIRST declaration of a given name is ever consulted — and it then
@@ -80,19 +83,48 @@ export class LabelZoom implements INodeType {
 		// throws "Credentials not found". Declaring the same name several times to
 		// vary `required` per operation therefore breaks every operation the first
 		// entry does not cover: the credential silently fails to resolve and the
-		// request goes out unauthenticated.
+		// request goes out unauthenticated. Two DIFFERENT names are fine, as long as the
+		// transport asks for the one that Authentication selects.
 		//
 		// `required` cannot vary by operation for a single credential, and plain
 		// Convert genuinely works anonymously on the free tier, so this is optional.
-		// Operations that need a key assert it themselves and say so plainly — see
+		// Operations that need an account assert it themselves and say so plainly — see
 		// `requireAuth` in shared/transport.ts.
 		credentials: [
 			{
+				name: 'labelZoomOAuth2Api',
+				required: false,
+				displayOptions: { show: { authentication: ['oAuth2'] } },
+			},
+			{
 				name: 'labelZoomApi',
 				required: false,
+				displayOptions: { show: { authentication: ['apiKey'] } },
 			},
 		],
 		properties: [
+			{
+				displayName: 'Authentication',
+				name: 'authentication',
+				type: 'options',
+				options: [
+					{ name: 'API Key', value: 'apiKey' },
+					{ name: 'OAuth2', value: 'oAuth2' },
+				],
+				default: 'apiKey',
+				displayOptions: { show: { '@version': [1, 2] } },
+			},
+			{
+				displayName: 'Authentication',
+				name: 'authentication',
+				type: 'options',
+				options: [
+					{ name: 'API Key', value: 'apiKey' },
+					{ name: 'OAuth2 (Recommended)', value: 'oAuth2' },
+				],
+				default: 'oAuth2',
+				displayOptions: { show: { '@version': [{ _cnd: { gte: 3 } }] } },
+			},
 			{
 				displayName: 'Resource',
 				name: 'resource',

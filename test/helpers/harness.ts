@@ -1,4 +1,5 @@
-import type { IExecuteFunctions, ILoadOptionsFunctions, INode } from 'n8n-workflow';
+import type { IExecuteFunctions, ILoadOptionsFunctions, INode, JsonObject } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 
 /**
  * A minimal stand-in for n8n's execution context.
@@ -30,6 +31,14 @@ export interface HarnessOptions {
 	parameters?: Record<string, unknown>;
 	/** Omit entirely to run anonymously (no credential configured on the node). */
 	credentials?: { apiKey?: string; baseUrl?: string; maxRetries?: number };
+	/**
+	 * Connect the OAuth2 credential, and select it with `parameters.authentication`.
+	 * `refresh` is what n8n gets when it refreshes after a thrown 401.
+	 */
+	oauth?: { accessToken?: string; maxRetries?: number; refresh?: 'ok' | 'revoked' };
+	/** The credential is selected on the node, but n8n can't read it. */
+	unreadableCredential?: string;
+	typeVersion?: number;
 	binary?: Record<string, { data: Buffer; mimeType?: string; fileName?: string }>;
 	responses?: ScriptedResponse[];
 	items?: number;
@@ -106,21 +115,68 @@ export function makeHarness(options: HarnessOptions = {}): Harness {
 
 	const httpRequest = async (requestOptions: Record<string, unknown>) => record(requestOptions, {});
 
+	// Mirrors n8n's requestOAuth2: sign, and on a THROWN 401 refresh and resend once. A 401 the
+	// request options ignore never throws, so n8n returns it without refreshing. Every failure
+	// comes out wrapped in a NodeApiError whose cause is the original error.
+	const oauthRequest = async (requestOptions: Record<string, unknown>) => {
+		const ignore = requestOptions.ignoreHttpStatusErrors as boolean | { except: number[] };
+		const send = (token: string) => {
+			const response = record(requestOptions, { Authorization: `Bearer ${token}` });
+			if (typeof ignore === 'object' && ignore.except.includes(response.statusCode)) {
+				throw Object.assign(new Error(`Request failed with status ${response.statusCode}`), {
+					code: 'ERR_BAD_REQUEST',
+					response: { status: response.statusCode, headers: response.headers, data: response.body },
+				});
+			}
+			return response;
+		};
+		try {
+			if (options.oauth?.accessToken === undefined) throw new Error('OAuth credentials not connected');
+			const { accessToken, refresh } = options.oauth;
+			return await Promise.resolve()
+				.then(() => send(accessToken))
+				.catch((error: { response?: { status: number } }) => {
+					if (error.response?.status !== 401) return Promise.reject(error);
+					if (refresh === 'revoked') {
+						throw new NodeOperationError(
+							NODE,
+							'The credential "LabelZoom" needs to be reconnected.',
+						);
+					}
+					return send('refreshed-token');
+				});
+		} catch (error) {
+			throw new NodeApiError(NODE, error as JsonObject);
+		}
+	};
+
 	// n8n applies the credential's `authenticate` block here. LabelZoomApi declares
 	// `Authorization: Bearer {{$credentials.apiKey}}`, so that is what we add.
 	const httpRequestWithAuthentication = async (
-		_credentialType: string,
+		credentialType: string,
 		requestOptions: Record<string, unknown>,
 	) => {
+		if (credentialType === 'labelZoomOAuth2Api') return await oauthRequest(requestOptions);
 		const apiKey = options.credentials?.apiKey ?? '';
 		return record(requestOptions, apiKey === '' ? {} : { Authorization: `Bearer ${apiKey}` });
 	};
 
 	const ctx = {
-		getNode: () => NODE,
+		getNode: () => ({
+			...NODE,
+			typeVersion: options.typeVersion ?? NODE.typeVersion,
+			...(options.unreadableCredential === undefined
+				? {}
+				: { credentials: { [options.unreadableCredential]: { id: '1', name: 'LabelZoom' } } }),
+		}),
 		continueOnFail: () => options.continueOnFail ?? false,
 		getInputData: () => Array.from({ length: options.items ?? 1 }, () => ({ json: {} })),
 		getCredentials: async (name: string) => {
+			if (options.unreadableCredential === name) throw new Error('Credentials could not be decrypted');
+			if (name === 'labelZoomOAuth2Api' && options.oauth !== undefined) return options.oauth;
+			if (name !== 'labelZoomApi') {
+				throw new Error(`Node does not have any credentials of type "${name}" set`);
+			}
 			if (options.credentials === undefined) {
 				throw new Error(`Node does not have any credentials of type "${name}" set`);
 			}
