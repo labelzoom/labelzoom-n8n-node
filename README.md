@@ -35,7 +35,7 @@ Connect your LabelZoom account by signing in. There is no key to create or paste
 
 1. In the LabelZoom node, keep **Authentication** set to **OAuth2 (Recommended)**.
 2. Under **Credential to connect with**, create a **LabelZoom OAuth2 API** credential.
-3. Click **Connect my account**, sign in to LabelZoom, and click **Allow**.
+3. Click **Connect**, sign in to LabelZoom, and click **Allow**.
 
 **Print labels** is an optional permission on that page. Leave it selected to use the Printer
 operations. To disconnect n8n, use your [dashboard](https://www.labelzoom.com/dashboard).
