@@ -31,21 +31,41 @@ npm install n8n-nodes-labelzoom
 
 ## Credentials
 
-Create a **LabelZoom API** credential with the API key from the **API Access** section of your
-[dashboard](https://www.labelzoom.com/dashboard).
+Connect your LabelZoom account by signing in. There is no key to create or paste.
+
+1. In the LabelZoom node, keep **Authentication** set to **OAuth2 (Recommended)**.
+2. Under **Credential to connect with**, create a **LabelZoom OAuth2 API** credential.
+3. Click **Connect my account**, sign in to LabelZoom, and click **Allow**.
+
+**Print labels** is an optional permission on that page. Leave it selected to use the Printer
+operations. To disconnect n8n, use your [dashboard](https://www.labelzoom.com/dashboard).
 
 **Converting works without a credential.** Leave it unset and the node runs on the free tier:
 unlimited conversions with watermarked output, and the first label of each request (set
-**Label Index** to convert any other one). Add a key when you're ready to ship.
+**Label Index** to convert any other one). Connect your account when you're ready to ship.
+Printing and Print Templates always need an account.
 
-**Printing requires a key with the `print` scope**, because a print job goes to *your* printer.
-`print` implies `convert`, so one key covers both.
+### Use an API key
 
-| Field | Notes |
-| --- | --- |
-| API Key | Optional for Label operations, required for Printer operations |
-| Max Retries | 429s and 5xx are retried with exponential backoff. `0` fails fast. Client errors are never retried. |
-| Base URL | Only change this if you were given a dedicated endpoint |
+Set **Authentication** to **API Key** and create a **LabelZoom API** credential, with the key from
+the **API Access** section of your [dashboard](https://www.labelzoom.com/dashboard), if any of these
+applies:
+
+- Your n8n is older than 2.49, which can't register with LabelZoom by itself.
+- Your self-hosted n8n isn't served over HTTPS. An n8n on `localhost` can use OAuth2.
+- You were given a dedicated LabelZoom endpoint.
+
+Printing needs a key with the `print` scope, which also covers converting.
+
+Workflows saved with an earlier version of the node keep using their API key.
+
+### Credential fields
+
+| Field | Credential | Notes |
+| --- | --- | --- |
+| Max Retries | Both | 429s and 5xx are retried with exponential backoff. `0` fails fast. Client errors are never retried. |
+| API Key | LabelZoom API | Optional for Convert, required for everything else |
+| Base URL | LabelZoom API | Only change this if you were given a dedicated endpoint |
 
 ## Operations
 

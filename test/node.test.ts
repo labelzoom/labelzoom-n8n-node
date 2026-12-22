@@ -16,6 +16,7 @@ vi.mock('n8n-workflow', async (importOriginal) => {
 	};
 });
 
+import { LabelZoomOAuth2Api } from '../credentials/LabelZoomOAuth2Api.credentials';
 import { LabelZoom } from '../nodes/LabelZoom/LabelZoom.node';
 import codex from '../nodes/LabelZoom/LabelZoom.node.json';
 import { convert } from '../nodes/LabelZoom/resources/label/convert';
@@ -512,9 +513,9 @@ describe('node versions', () => {
 			)?.options ?? []
 		) as Array<{ name: string; displayOptions?: { show?: Record<string, unknown> } }>;
 
-	it('adds version 2 and makes it the default for new nodes', () => {
-		expect(description.version).toEqual([1, 2]);
-		expect(description.defaultVersion).toBe(2);
+	it('keeps every earlier version and makes the latest the default for new nodes', () => {
+		expect(description.version).toEqual([1, 2, 3]);
+		expect(description.defaultVersion).toBe(3);
 	});
 
 	it('offers DPI on version 1 only, and Source DPI and Target DPI on version 2', () => {
@@ -773,10 +774,28 @@ describe('credential declaration', () => {
 
 	// A displayOptions gate on the single entry is the same bug by another route:
 	// it makes the credential unresolvable everywhere the gate does not match.
-	it('puts no displayOptions on the single credential entry', () => {
-		for (const credential of new LabelZoom().description.credentials ?? []) {
-			expect(credential.displayOptions, credential.name).toBeUndefined();
-		}
+	it('shows each credential for exactly one Authentication value, and requires neither', () => {
+		// Anything narrower would leave an operation whose credential never resolves.
+		expect(new LabelZoom().description.credentials).toEqual([
+			{
+				name: 'labelZoomOAuth2Api',
+				required: false,
+				displayOptions: { show: { authentication: ['oAuth2'] } },
+			},
+			{
+				name: 'labelZoomApi',
+				required: false,
+				displayOptions: { show: { authentication: ['apiKey'] } },
+			},
+		]);
+	});
+
+	it('defaults to OAuth2 on new nodes and to the API key on saved ones', () => {
+		const declared = new LabelZoom().description.properties.filter((p) => p.name === 'authentication');
+		expect(declared.map((p) => [p.displayOptions?.show?.['@version'], p.default])).toEqual([
+			[[1, 2], 'apiKey'],
+			[[{ _cnd: { gte: 3 } }], 'oAuth2'],
+		]);
 	});
 });
 
@@ -838,5 +857,152 @@ describe('missing credential', () => {
 
 		await convert.call(ctx, 0);
 		expect(requests[0].headers.authorization, 'anonymous means no header at all').toBeUndefined();
+	});
+});
+
+describe('OAuth2', () => {
+	const convertParams = {
+		authentication: 'oAuth2',
+		outputBinaryPropertyName: 'data',
+		sourceFormat: 'zpl',
+		targetFormat: 'pdf',
+		inputType: 'text',
+		labelContent: '^XA^XZ',
+		options: {},
+	};
+	const PDF: ScriptedResponse = {
+		status: 200,
+		headers: { 'content-type': 'application/pdf' },
+		bodyText: '%PDF-1.4',
+	};
+	const EXPIRED: ScriptedResponse = {
+		status: 401,
+		headers: { 'content-type': 'application/problem+json', 'x-lz-request-id': 'req-9' },
+		bodyText: '{"message":"The access token has expired"}',
+	};
+	const run = async (options: Parameters<typeof makeHarness>[0]) => {
+		const harness = makeHarness({ parameters: convertParams, typeVersion: 3, ...options });
+		const result = await convert.call(harness.ctx, 0).then(
+			(value) => ({ value, error: undefined }),
+			(error: Error & { description?: string }) => ({ value: undefined, error }),
+		);
+		return { ...harness, ...result };
+	};
+
+	it('registers itself, against the API address, asking for both scopes', () => {
+		const credential = new LabelZoomOAuth2Api();
+		const defaults = Object.fromEntries(credential.properties.map((p) => [p.name, p.default]));
+		expect(credential.extends).toEqual(['oAuth2Api']);
+		expect(credential.dynamicClientRegistration).toBe(true);
+		expect(defaults).toMatchObject({
+			serverUrl: 'https://api.labelzoom.com/api',
+			scope: 'convert print',
+		});
+	});
+
+	it('is declared to n8n, along with every other credential the node uses', () => {
+		const files = pkg.n8n.credentials.join();
+		for (const { name } of new LabelZoom().description.credentials ?? []) {
+			expect(files.toLowerCase()).toContain(`/${name.toLowerCase()}.credentials.js`);
+		}
+	});
+
+	it('sends the access token to the API', async () => {
+		const { requests, error } = await run({ oauth: { accessToken: 'token' }, responses: [PDF] });
+		expect(error).toBeUndefined();
+		expect(requests[0].url.origin).toBe('https://api.labelzoom.com');
+		expect(requests[0].headers.authorization).toBe('Bearer token');
+	});
+
+	it('refreshes an expired token and repeats the request once', async () => {
+		const { requests, error } = await run({
+			oauth: { accessToken: 'token' },
+			responses: [EXPIRED, PDF],
+		});
+		expect(error).toBeUndefined();
+		expect(requests.map((r) => r.headers.authorization)).toEqual([
+			'Bearer token',
+			'Bearer refreshed-token',
+		]);
+	});
+
+	it('reports a 401 that survives the refresh, without retrying it', async () => {
+		const { requests, error } = await run({
+			oauth: { accessToken: 'token' },
+			responses: [EXPIRED, EXPIRED],
+		});
+		expect(requests).toHaveLength(2);
+		expect(error?.message).toBe('The access token has expired');
+		expect(error?.description).toContain('connect your account again');
+		expect(error?.description).toContain('req-9');
+	});
+
+	it('asks to reconnect when the connection was removed, without retrying', async () => {
+		const { requests, error } = await run({
+			oauth: { accessToken: 'token', refresh: 'revoked' },
+			responses: [EXPIRED],
+		});
+		expect(requests).toHaveLength(1);
+		expect(error?.message).toBe('Could not sign in to LabelZoom with this credential');
+		expect(error?.description).toContain('needs to be reconnected');
+	});
+
+	it('never converts anonymously with a credential that was never connected', async () => {
+		const { requests, error } = await run({ oauth: {}, responses: [] });
+		expect(requests).toHaveLength(0);
+		expect(error?.message).toBe('Could not sign in to LabelZoom with this credential');
+	});
+
+	it('still retries server errors and dropped connections', async () => {
+		const { requests, error } = await run({
+			oauth: { accessToken: 'token' },
+			responses: [{ status: 503 }, { status: 0, transportError: 'reset' }, PDF],
+		});
+		expect(error).toBeUndefined();
+		expect(requests).toHaveLength(3);
+	});
+
+	it('converts anonymously when no credential is selected', async () => {
+		const { requests, error } = await run({ responses: [PDF] });
+		expect(error).toBeUndefined();
+		expect(requests[0].headers.authorization).toBeUndefined();
+	});
+
+	it('asks for an account, not an API key, where one is needed', async () => {
+		const { ctx, requests } = makeHarness({ typeVersion: 3, responses: [] });
+		await expect(getPrinters.call(ctx)).rejects.toThrow(/needs a LabelZoom account/);
+		expect(requests).toHaveLength(0);
+	});
+
+	it('uses the connection for the printer dropdown', async () => {
+		const { ctx, requests } = makeHarness({
+			typeVersion: 3,
+			oauth: { accessToken: 'token' },
+			responses: [{ status: 200, bodyText: '{"printers":[]}' }],
+		});
+		await getPrinters.call(ctx);
+		expect(requests[0].headers.authorization).toBe('Bearer token');
+	});
+
+	it('uses the API key on a new node when Authentication says so', async () => {
+		const { requests } = await run({
+			parameters: { ...convertParams, authentication: 'apiKey' },
+			credentials: KEY,
+			responses: [PDF],
+		});
+		expect(requests[0].headers.authorization).toBe(`Bearer ${KEY.apiKey}`);
+	});
+
+	it.each([
+		['labelZoomApi', 'apiKey'],
+		['labelZoomOAuth2Api', 'oAuth2'],
+	])('fails, rather than converting anonymously, when n8n cannot read %s', async (name, mode) => {
+		const { requests, error } = await run({
+			parameters: { ...convertParams, authentication: mode },
+			unreadableCredential: name,
+			responses: [],
+		});
+		expect(requests).toHaveLength(0);
+		expect(error?.message).toBe('Could not read the LabelZoom credential on this node');
 	});
 });
