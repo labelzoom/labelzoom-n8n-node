@@ -811,6 +811,16 @@ describe('codex', () => {
 	it('gives the codex a node type matching the package name', () => {
 		expect(codex.node).toBe(`${pkg.name}.${new LabelZoom().description.name}`);
 	});
+
+	it('gives the codex the current node version', () => {
+		const { version } = new LabelZoom().description;
+		expect(codex.nodeVersion).toBe(`${Math.max(...[version].flat())}.0`);
+	});
+
+	// n8n's review rejects an update whose package.json version differs from the one on npm.
+	it('commits a real package version', () => {
+		expect(pkg.version).toMatch(/^[1-9]\d*\.\d+\.\d+$/);
+	});
 });
 
 describe('missing credential', () => {
